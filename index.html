@@ -190,7 +190,7 @@
   }
   .player-input-row input:focus { border-color: var(--red); }
 
-  .first-landlord-select { display: block; }
+  .first-landlord-select { display: flex; gap: 10px; align-items: stretch; }
   .fund-section {
     background: #fff8e7;
     border: 1.5px solid #c9a84c;
@@ -1024,7 +1024,7 @@
       <span class="fund-banner-label">🏦 当前公积金结余</span>
       <div class="fund-banner-value" id="fundBannerValue">฿0</div>
       <div style="display:flex;gap:6px;margin-top:6px;">
-        <button onclick="forceUpdate()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#1a3300;background:rgba(255,215,0,0.7);border:none;border-radius:6px;cursor:pointer;letter-spacing:1px;font-family:'Noto Sans SC',sans-serif;" id="versionBtn">🔄 v164</button>
+        <button onclick="forceUpdate()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#1a3300;background:rgba(255,215,0,0.7);border:none;border-radius:6px;cursor:pointer;letter-spacing:1px;font-family:'Noto Sans SC',sans-serif;" id="versionBtn">🔄 v165</button>
         <button onclick="showChangePinDialog()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#fff;background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);border-radius:6px;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">🔒 密码</button>
       </div>
       <div id="syncStatus" onclick="syncNow()" style="margin-top:6px;font-size:12px;font-weight:700;color:#7dffa5;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">☁️ 云端已同步</div>
@@ -1132,9 +1132,8 @@
         <div class="first-landlord-select" id="firstLandlordSelect"></div>
       </div>
       <div class="setup-section">
-        <div class="setup-label"><span class="step-no">3</span>其它记分方式</div>
+        <div class="setup-label"><span class="step-no">3</span>记分方式</div>
         <div id="pocketSide" style="display:flex;gap:10px;"></div>
-        <div style="font-size:13px;color:#8a6a3a;margin-top:8px;">都不选 = 普通记分</div>
       </div>
       <div class="setup-pair" style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;">
         <div class="setup-section" style="flex:1;min-width:0;">
@@ -1688,6 +1687,7 @@ function leaveLiveGame(message) {
   state.results = []; state.scores = []; state.landlordHistory = [];
   state.step = 0; state.cost = 0; state.costItems = [];
   state.gameId = null; state.editingHole = null; state.selectedWinner = null;
+  resetSetupDefaults();
   hideAllScreens();
   document.getElementById('mainCard').style.display = 'none';
   showToast(message);
@@ -1984,26 +1984,31 @@ function restoreGameState(snap, silent) {
 }
 
 // ── COURSE SEARCH ──────────────────────────────────────────────────────
-// "一半进袋"和"全进口袋"是两种计分方式，只能二选一（都不选 = 普通）
-function togglePocketMode() {
-  const btn = document.getElementById('pocketModeBtn');
-  btn.classList.toggle('active');
-  state.pocketMode = btn.classList.contains('active');
-  if (state.pocketMode) {
-    state.fullPocket = false;
-    document.getElementById('fullPocketBtn').classList.remove('active');
-    showToast('一半进袋：只记录比赛，不计入公积金');
-  }
+// 记分方式三选一：普通（默认，输分全部进公积金）/ 一半进袋 / 全进口袋
+function setScoreMode(mode) {
+  state.pocketMode = mode === 'pocket';
+  state.fullPocket = mode === 'full';
+  refreshModeButtons();
+  if (mode === 'pocket') showToast('一半进袋：只记录比赛，不计入公积金');
+  else if (mode === 'full') showToast('全进口袋：只记录比赛，不计入公积金');
+  else showToast('普通：输分全部进公积金');
 }
-function toggleFullPocket() {
-  const btn = document.getElementById('fullPocketBtn');
-  btn.classList.toggle('active');
-  state.fullPocket = btn.classList.contains('active');
-  if (state.fullPocket) {
-    state.pocketMode = false;
-    document.getElementById('pocketModeBtn').classList.remove('active');
-    showToast('全进口袋：只记录比赛，不计入公积金');
-  }
+// 让设置页的按钮和当前选择保持一致
+function refreshModeButtons() {
+  const set = (id, on) => { const b = document.getElementById(id); if (b) b.classList.toggle('active', !!on); };
+  set('normalModeBtn', !state.pocketMode && !state.fullPocket);
+  set('pocketModeBtn', state.pocketMode);
+  set('fullPocketBtn', state.fullPocket);
+  set('fixedLandlordBtn', state.fixedLandlord);
+  const lab = document.getElementById('landlordLabel');
+  if (lab) lab.innerHTML = '<span class="step-no">2</span>' + (state.fixedLandlord ? '整场地主' : '第一洞地主');
+}
+// 一场比赛结束后，设置恢复默认：普通记分、地主轮换
+function resetSetupDefaults() {
+  state.pocketMode = false;
+  state.fullPocket = false;
+  state.fixedLandlord = false;
+  refreshModeButtons();
 }
 
 function toggleFixedLandlord() {
@@ -2043,7 +2048,7 @@ function populateStartHole() {
   sel.value = 0;
 }
 
-const APP_VERSION = 164; // 与 sw.js 里的 ddz-golf-vNN 保持一致
+const APP_VERSION = 165; // 与 sw.js 里的 ddz-golf-vNN 保持一致
 
 // 自动更新：打开或切回应用时检查线上版本，有新版本就自动刷新
 let _updateChecking = false;
@@ -2339,41 +2344,38 @@ function renderPlayerInputs() {
   // 地主用下拉框选择，选项显示玩家名字
   const flSelect = document.createElement('select');
   flSelect.id = 'firstLandlordDropdown';
-  flSelect.style.cssText = "width:100%;padding:10px 10px;border:1.5px solid #c9a84c;border-radius:6px;font-size:21px;font-family:'Noto Sans SC',sans-serif;background:white;color:var(--ink);outline:none;font-weight:800;min-width:0;";
+  flSelect.style.cssText = "flex:1;width:auto;padding:10px 10px;border:1.5px solid #c9a84c;border-radius:6px;font-size:21px;font-family:'Noto Sans SC',sans-serif;background:white;color:var(--ink);outline:none;font-weight:800;min-width:0;";
   flSelect.onchange = () => { state.firstLandlord = parseInt(flSelect.value) || 0; };
   flContainer.appendChild(flSelect);
   state.firstLandlord = 0;
   refreshLandlordOptions();
-  // Pocket + fixed-landlord buttons go into the separate right column
-  const pocketSide = document.getElementById('pocketSide');
-  pocketSide.querySelectorAll('button').forEach(b => b.remove());
-
-  const pocketBtn = document.createElement('button');
-  pocketBtn.id = 'pocketModeBtn';
-  pocketBtn.className = 'pocket-toggle' + (state.pocketMode ? ' active' : '');
-  pocketBtn.title = '开启后：地主赢 → 地主+1分，各农民−1分';
-  pocketBtn.textContent = '一半进袋';
-  pocketBtn.onclick = togglePocketMode;
-  pocketSide.appendChild(pocketBtn);
-
-  const fullBtn = document.createElement('button');
-  fullBtn.id = 'fullPocketBtn';
-  fullBtn.className = 'pocket-toggle' + (state.fullPocket ? ' active' : '');
-  fullBtn.title = '地主赢：全部归地主；地主输：赔给每个农民；不进总分';
-  fullBtn.textContent = '全进口袋';
-  fullBtn.onclick = toggleFullPocket;
-  pocketSide.appendChild(fullBtn);
-
+  // "固定地主"是地主的开关，紧挨着地主下拉框
   const fixedBtn = document.createElement('button');
   fixedBtn.id = 'fixedLandlordBtn';
-  fixedBtn.className = 'pocket-toggle' + (state.fixedLandlord ? ' active' : '');
+  fixedBtn.className = 'pocket-toggle';
+  fixedBtn.style.cssText = 'flex:0 0 auto;padding:0 16px;';
   fixedBtn.title = '整场比赛只有一个地主，不轮换';
   fixedBtn.textContent = '固定地主';
   fixedBtn.onclick = toggleFixedLandlord;
-  pocketSide.appendChild(fixedBtn);
+  flContainer.appendChild(fixedBtn);
+
+  // 记分方式：三个按钮永远只亮一个
+  const pocketSide = document.getElementById('pocketSide');
+  pocketSide.innerHTML = '';
+  [['normalModeBtn', '普通', 'normal', '输的分全部进公积金'],
+   ['pocketModeBtn', '一半进袋', 'pocket', '地主赢只赢 1 份，其余进总分；不计入公积金'],
+   ['fullPocketBtn', '全进口袋', 'full', '输赢都在玩家之间结清；不计入公积金']].forEach(([id, text, mode, title]) => {
+    const b = document.createElement('button');
+    b.id = id;
+    b.className = 'pocket-toggle';
+    b.title = title;
+    b.textContent = text;
+    b.onclick = () => setScoreMode(mode);
+    pocketSide.appendChild(b);
+  });
+  refreshModeButtons();
 
   state.firstLandlord = 0;
-  document.getElementById('landlordLabel').innerHTML = '<span class="step-no">2</span>' + (state.fixedLandlord ? '整场地主' : '第一洞地主');
 }
 
 function startGame() {
@@ -3344,6 +3346,7 @@ async function newGame() {
   state.cost = 0;
   state.costItems = [];
   state.gameId = null;
+  resetSetupDefaults();
   const newFund = await loadFund();
   updateFundBanner();
   document.getElementById('prevFundInput').value = newFund;
@@ -3401,6 +3404,7 @@ function doCancelGame() {
   state.cost = 0;
   state.costItems = [];
 
+  resetSetupDefaults();
   document.getElementById('fundResult').style.display = 'none';
   document.getElementById('offFundNote').style.display = 'none';
   loadFund().then(fund => {
