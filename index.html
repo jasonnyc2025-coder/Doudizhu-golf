@@ -1024,7 +1024,7 @@
       <span class="fund-banner-label">🏦 当前公积金结余</span>
       <div class="fund-banner-value" id="fundBannerValue">฿0</div>
       <div style="display:flex;gap:6px;margin-top:6px;">
-        <button onclick="forceUpdate()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#1a3300;background:rgba(255,215,0,0.7);border:none;border-radius:6px;cursor:pointer;letter-spacing:1px;font-family:'Noto Sans SC',sans-serif;" id="versionBtn">🔄 v165</button>
+        <button onclick="forceUpdate()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#1a3300;background:rgba(255,215,0,0.7);border:none;border-radius:6px;cursor:pointer;letter-spacing:1px;font-family:'Noto Sans SC',sans-serif;" id="versionBtn">🔄 v166</button>
         <button onclick="showChangePinDialog()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#fff;background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);border-radius:6px;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">🔒 密码</button>
       </div>
       <div id="syncStatus" onclick="syncNow()" style="margin-top:6px;font-size:12px;font-weight:700;color:#7dffa5;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">☁️ 云端已同步</div>
@@ -2048,7 +2048,7 @@ function populateStartHole() {
   sel.value = 0;
 }
 
-const APP_VERSION = 165; // 与 sw.js 里的 ddz-golf-vNN 保持一致
+const APP_VERSION = 166; // 与 sw.js 里的 ddz-golf-vNN 保持一致
 
 // 自动更新：打开或切回应用时检查线上版本，有新版本就自动刷新
 let _updateChecking = false;
@@ -2873,6 +2873,101 @@ function confirmHole() {
 }
 
 // 根据 results 重算所有洞的地主链和分数（按 playOrder 顺序）
+// 一洞的得分规则（比赛中和历史记分卡共用同一份）。mode: normal / pocket / fullPocket
+function holeDelta(type, mult, land, n, mode) {
+  const delta = new Array(n).fill(0);
+  if (mode === 'fullPocket') {
+    // 全进口袋：玩家之间直接结算，没有任何分数进总分（锅）
+    if (type === 'landlord') {
+      for (let i = 0; i < n; i++) if (i !== land) delta[i] = -mult;   // 每个农民输 mult，全部归地主
+      delta[land] = mult * (n - 1);
+    } else if (type === 'farmer') {
+      for (let i = 0; i < n; i++) if (i !== land) delta[i] = mult;    // 地主赔给每个农民 mult
+      delta[land] = -mult * (n - 1);
+    }
+  } else if (type === 'landlord') {
+    // 地主赢：每个农民输 mult 分；一半进袋时地主只赢 mult 分，其余进总分（锅）
+    for (let i = 0; i < n; i++) if (i !== land) delta[i] = -mult;
+    if (mode === 'pocket') delta[land] = mult;
+  } else if (type === 'farmer') {
+    // 农民赢：地主只输 mult 分，进总分（锅）
+    delta[land] = -mult;
+  }
+  return delta;
+}
+
+// 把已打的每一洞按打洞顺序整理出来，存进比赛记录，之后可以在详细记录里看记分卡
+function holesForRecord() {
+  const out = [];
+  for (const h of state.playOrder) {
+    const r = state.results[h];
+    if (!r) break;
+    out.push({ h: h, t: r.type, p: r.playerIdx, m: r.mult || 1 });
+  }
+  return out;
+}
+
+// 由一条比赛记录重画记分卡（只读）
+function scorecardHtml(r) {
+  const players = r.players || [];
+  const n = players.length;
+  const mode = r.mode || 'normal';
+  let land = r.firstLandlord || 0;
+  const run = new Array(n).fill(0);
+  const TD = 'padding:6px 2px;text-align:center;border-bottom:1px solid #e8d5a0;font-size:14px;';
+  const LINE = 'border-left:1px solid #e3d6ae;';
+  let rows = '';
+  for (const hole of r.holes) {
+    const mult = hole.m || 1;
+    const d = holeDelta(hole.t, mult, land, n, mode);
+    d.forEach((v, i) => { run[i] += v; });
+    const look = hole.t === 'landlord' ? { icon: '✅ ', css: 'background:linear-gradient(135deg,#2ecc71,#1e8449) !important;color:#fff;' }
+               : hole.t === 'farmer'   ? { icon: '❌ ', css: 'background:#fde4e1 !important;color:#b03a2e;box-shadow:none;border:1.5px solid #f1b0a8;' }
+               :                         { icon: '<span style="display:inline-block;width:14px;height:5px;border-radius:3px;background:#f7b500;flex-shrink:0;margin-right:3px;"></span>', css: 'background:#eceae4 !important;color:#7a756a;box-shadow:none;border:1.5px solid #d8d4c8;' };
+    const winner = hole.t === 'landlord' ? land : hole.t === 'farmer' ? hole.p : -1;
+    const cells = players.map((_, i) => {
+      const v = d[i];
+      if (i !== winner) return `<td style="${TD}${LINE}font-weight:700;color:${v < 0 ? '#c0392b' : '#bbb'};">${v === 0 ? '—' : v}</td>`;
+      const icon = mult === 2 ? '🐦' : mult === 3 ? '🦅' : '👍';
+      const ring = hole.t === 'landlord' ? { border: '#27ae60', bg: '#e3f8ea' } : { border: '#f7b500', bg: '#fff8dc' };
+      return `<td style="${TD}${LINE}font-weight:700;color:#1e8449;"><div style="display:flex;flex-direction:column;align-items:center;gap:2px;">`
+        + (v === 0 ? '' : `<div style="line-height:1.1;">${v > 0 ? '+' + v : v}</div>`)
+        + `<div style="display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;border:2.5px solid ${ring.border};background:${ring.bg};font-size:14px;line-height:1;box-sizing:border-box;">${icon}</div></div></td>`;
+    }).join('');
+    const pot = -run.reduce((a, b) => a + b, 0);
+    rows += `<tr><td style="${TD}font-weight:700;color:#3b2410;">${hole.h + 1}</td>`
+      + `<td style="${TD}padding:5px 3px;"><span class="role-landlord" style="font-size:13px;padding:3px 4px;${look.css}">${look.icon}${players[land]}</span></td>`
+      + cells
+      + `<td style="${TD}border-left:2px solid #e8d5a0;font-weight:700;font-size:13px;color:${pot > 0 ? '#e74c3c' : '#999'};">${pot}</td></tr>`;
+    if (hole.t === 'farmer' && !r.fixedLandlord) land = hole.p;
+  }
+  const TH = 'padding:7px 2px;text-align:center;font-weight:700;color:#ffd700;white-space:nowrap;';
+  const head = `<tr><th style="${TH}font-size:13px;background:linear-gradient(180deg,#8b0000,#c0392b);">洞</th><th style="${TH}font-size:13px;background:linear-gradient(180deg,#8b0000,#c0392b);">地主</th>`
+    + players.map(p => `<th style="${TH}font-size:${n >= 5 ? 13 : 15}px;background:linear-gradient(180deg,#0d4a1f,#1a6b33);border-left:1px solid rgba(255,255,255,0.35);">${p}</th>`).join('')
+    + `<th style="${TH}font-size:13px;background:linear-gradient(180deg,#5a3000,#8b4500);border-left:2px solid #c9a84c;">总分</th></tr>`;
+  const foot = `<tr><td colspan="2" style="${TD}border-bottom:none;font-size:12px;font-weight:700;color:#c9962a;">合计</td>`
+    + run.map(v => `<td style="${TD}${LINE}border-bottom:none;font-weight:700;color:${v < 0 ? '#c0392b' : v > 0 ? '#1e8449' : '#aaa'};">${v > 0 ? '+' + v : v}</td>`).join('')
+    + `<td style="${TD}border-bottom:none;border-left:2px solid #c9a84c;font-weight:700;color:#c9962a;">${-run.reduce((a, b) => a + b, 0)}</td></tr>`;
+  return `<div style="overflow-x:auto;border:1.5px solid #c9a84c;border-radius:8px;"><table style="width:100%;border-collapse:collapse;background:#fffdf5;font-family:'Noto Sans SC',sans-serif;"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot></table></div>`;
+}
+
+// 详细记录里展开 / 收起某一场的记分卡
+let _historyShown = [];
+function toggleScorecard(ts) {
+  const box = document.getElementById('scard_' + ts);
+  const btn = document.getElementById('scardBtn_' + ts);
+  if (!box || !btn) return;
+  const open = box.style.display === 'none';
+  if (open && !box.innerHTML) {
+    const rec = _historyShown.find(x => x.timestamp === ts);
+    if (!rec) return;
+    box.innerHTML = scorecardHtml(rec);
+  }
+  box.style.display = open ? 'block' : 'none';
+  btn.textContent = open ? '📋 收起记分卡 ▲' : '📋 查看记分卡 ▼';
+  btn.style.background = open ? '#f3e2b0' : '#fff8e7';
+}
+
 function recomputeAll() {
   const n = state.playerCount;
   let land = state.firstLandlord;
@@ -2884,26 +2979,7 @@ function recomputeAll() {
     if (!r) break;  // 还没打的洞
     const { type, playerIdx } = r;
     const mult = r.mult || 1; // 兼容老数据
-    const delta = new Array(n).fill(0);
-    if (state.fullPocket) {
-      // 全进口袋：玩家之间直接结算，没有任何分数进总分（锅）
-      if (type === 'landlord') {
-        // 地主赢：每个农民输 mult 分，全部归地主
-        state.players.forEach((_,i) => { if (i !== land) delta[i] = -mult; });
-        delta[land] = mult * (n - 1);
-      } else if (type === 'farmer') {
-        // 地主输：赔给每个农民 mult 分
-        state.players.forEach((_,i) => { if (i !== land) delta[i] = mult; });
-        delta[land] = -mult * (n - 1);
-      }
-    } else if (type === 'landlord') {
-      // 地主赢：每个农民输 mult 分；入口袋模式下地主只赢 mult 分，其余进总分（锅）
-      state.players.forEach((_,i) => { if (i !== land) delta[i] = -mult; });
-      if (state.pocketMode) delta[land] = mult;
-    } else if (type === 'farmer') {
-      // 农民赢：地主只输 mult 分，进总分（锅）
-      delta[land] = -mult;
-    }
+    const delta = holeDelta(type, mult, land, n, state.fullPocket ? 'fullPocket' : state.pocketMode ? 'pocket' : 'normal');
     state.scores[h] = delta;
     state.landlordHistory[h] = land;
     // 下一洞地主（固定地主模式下不轮换）
@@ -3477,6 +3553,9 @@ async function _saveHistory() {
     adjusted: adjusted,
     amounts: adjusted.map(a => a * 100),
     scores: totals.slice(),
+    holes: holesForRecord(),
+    firstLandlord: state.firstLandlord || 0,
+    fixedLandlord: !!state.fixedLandlord,
     mode: state.fullPocket ? 'fullPocket' : state.pocketMode ? 'pocket' : 'normal',
     offFund: isOffFund(),
     gameId: state.gameId || '',
@@ -3514,6 +3593,7 @@ async function _updateSavedCost() {
   const { adjusted, contribution, cost, net } = gameNumbers();
   const patch = {
     adjusted, amounts: adjusted.map(a => a * 100), contribution, scores: getTotals(),
+    holes: holesForRecord(), firstLandlord: state.firstLandlord || 0, fixedLandlord: !!state.fixedLandlord,
     cost, costItems: isOffFund() ? [] : state.costItems.slice()
   };
   let hist = null;
@@ -3817,12 +3897,15 @@ function hideGameDetail() {
 
 async function renderHistory() {
   const list = document.getElementById('historyList');
+  // 记住哪些记分卡是展开的，自动刷新后保持展开
+  const openCards = _historyShown.filter(x => { const b = document.getElementById('scard_' + x.timestamp); return b && b.style.display !== 'none'; }).map(x => x.timestamp);
   list.innerHTML = '<div class="history-empty">加载中...</div>';
   const hist = await getHistory();
   if (hist.length === 0) {
     list.innerHTML = '<div class="history-empty">还没有历史记录<br>打完一局后点「新一局」即可保存</div>';
     return;
   }
+  _historyShown = hist;
   list.innerHTML = withGapNotices(hist, hist.map((r, idx) => {
     // Deposit record
     if (r.type === 'adjust') {
@@ -3914,8 +3997,12 @@ async function renderHistory() {
             <span class="new">＝ ฿${r.newFund.toLocaleString()}</span>
           </div>
         </div>
+        ${Array.isArray(r.holes) && r.holes.length ? `
+        <button id="scardBtn_${r.timestamp}" onclick="toggleScorecard(${r.timestamp})" style="width:100%;margin-top:10px;padding:11px;border-radius:8px;border:1.5px solid #c9a84c;background:#fff8e7;color:#6b3a1f;font-size:16px;font-weight:800;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">📋 查看记分卡 ▼</button>
+        <div id="scard_${r.timestamp}" style="display:none;margin-top:10px;"></div>` : ''}
       </div>`;
   }));
+  openCards.forEach(ts => toggleScorecard(ts));
 }
 
 function deleteHistory(ts) { return fundSerial(() => _deleteHistory(ts)); }
