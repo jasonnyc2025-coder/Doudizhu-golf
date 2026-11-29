@@ -145,6 +145,12 @@
     gap: 6px;
     white-space: nowrap;
   }
+  /* 窄屏：标题小一号；第 4 步和球场名称放不下并排时自动上下排 */
+  .setup-pair > .setup-section { min-width: 130px; }
+  @media (max-width: 400px) {
+    .setup-label { font-size: 16px; letter-spacing: 0; }
+    .setup-label .step-no { width: 22px; height: 22px; font-size: 14px; }
+  }
   /* 设置步骤的序号 */
   .step-no {
     display: inline-flex;
@@ -899,11 +905,14 @@
 
   /* COURSE SEARCH */
   .pocket-toggle {
-    padding: 9px 16px;
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+    padding: 12px 2px;
     background: white;
     border: 2px solid #27ae60;
-    border-radius: 6px;
-    font-size: 13px;
+    border-radius: 8px;
+    font-size: clamp(14px, 4.2vw, 17px);
     font-weight: 700;
     color: #1a5c35;
     cursor: pointer;
@@ -1015,7 +1024,7 @@
       <span class="fund-banner-label">🏦 当前公积金结余</span>
       <div class="fund-banner-value" id="fundBannerValue">฿0</div>
       <div style="display:flex;gap:6px;margin-top:6px;">
-        <button onclick="forceUpdate()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#1a3300;background:rgba(255,215,0,0.7);border:none;border-radius:6px;cursor:pointer;letter-spacing:1px;font-family:'Noto Sans SC',sans-serif;" id="versionBtn">🔄 v163</button>
+        <button onclick="forceUpdate()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#1a3300;background:rgba(255,215,0,0.7);border:none;border-radius:6px;cursor:pointer;letter-spacing:1px;font-family:'Noto Sans SC',sans-serif;" id="versionBtn">🔄 v164</button>
         <button onclick="showChangePinDialog()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#fff;background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);border-radius:6px;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">🔒 密码</button>
       </div>
       <div id="syncStatus" onclick="syncNow()" style="margin-top:6px;font-size:12px;font-weight:700;color:#7dffa5;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">☁️ 云端已同步</div>
@@ -1118,16 +1127,16 @@
         <div class="player-inputs" id="playerInputs"></div>
       </div>
 
-      <div class="setup-section" style="display:flex;gap:20px;align-items:flex-start;">
-        <div style="flex:1;min-width:0;">
-          <div class="setup-label" id="landlordLabel"><span class="step-no">2</span>第一洞地主</div>
-          <div class="first-landlord-select" id="firstLandlordSelect"></div>
-        </div>
-        <div id="pocketSide" style="display:flex;flex-direction:column;align-items:center;gap:6px;">
-          <div class="setup-label" style="margin-bottom:0;white-space:nowrap;"><span class="step-no">3</span>计分方式</div>
-        </div>
+      <div class="setup-section">
+        <div class="setup-label" id="landlordLabel"><span class="step-no">2</span>第一洞地主</div>
+        <div class="first-landlord-select" id="firstLandlordSelect"></div>
       </div>
-      <div style="display:flex;gap:16px;align-items:flex-start;">
+      <div class="setup-section">
+        <div class="setup-label"><span class="step-no">3</span>其它记分方式</div>
+        <div id="pocketSide" style="display:flex;gap:10px;"></div>
+        <div style="font-size:13px;color:#8a6a3a;margin-top:8px;">都不选 = 普通记分</div>
+      </div>
+      <div class="setup-pair" style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;">
         <div class="setup-section" style="flex:1;min-width:0;">
           <div class="setup-label"><span class="step-no">4</span>从第几洞开始</div>
           <div style="display:flex;gap:6px;align-items:center;">
@@ -2034,7 +2043,7 @@ function populateStartHole() {
   sel.value = 0;
 }
 
-const APP_VERSION = 163; // 与 sw.js 里的 ddz-golf-vNN 保持一致
+const APP_VERSION = 164; // 与 sw.js 里的 ddz-golf-vNN 保持一致
 
 // 自动更新：打开或切回应用时检查线上版本，有新版本就自动刷新
 let _updateChecking = false;
