@@ -1024,7 +1024,7 @@
       <span class="fund-banner-label">🏦 当前公积金结余</span>
       <div class="fund-banner-value" id="fundBannerValue">฿0</div>
       <div style="display:flex;gap:6px;margin-top:6px;">
-        <button onclick="forceUpdate()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#1a3300;background:rgba(255,215,0,0.7);border:none;border-radius:6px;cursor:pointer;letter-spacing:1px;font-family:'Noto Sans SC',sans-serif;" id="versionBtn">🔄 v166</button>
+        <button onclick="forceUpdate()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#1a3300;background:rgba(255,215,0,0.7);border:none;border-radius:6px;cursor:pointer;letter-spacing:1px;font-family:'Noto Sans SC',sans-serif;" id="versionBtn">🔄 v167</button>
         <button onclick="showChangePinDialog()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#fff;background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);border-radius:6px;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">🔒 密码</button>
       </div>
       <div id="syncStatus" onclick="syncNow()" style="margin-top:6px;font-size:12px;font-weight:700;color:#7dffa5;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">☁️ 云端已同步</div>
@@ -1183,8 +1183,9 @@
             <button class="change-hole-btn skip-hole-btn" id="skipHoleBtn" onclick="skipCurrentHole()" style="display:none;">⏭ 跳过</button>
           </div>
           <div id="gameMenuWrap" style="position:relative;flex-shrink:0;">
-            <button id="gameMenuBtn" onclick="toggleGameMenu(event)" style="width:calc(104px * var(--hs, 1));height:calc(46px * var(--hs, 1));padding:0;box-sizing:border-box;border-radius:999px;font-size:calc(17px * var(--hs, 1));font-weight:800;cursor:pointer;font-family:'Noto Sans SC',sans-serif;white-space:nowrap;background:linear-gradient(135deg,#7a4a22,#4a2a10);border:1.5px solid #3a1f0a;color:#ffe9a8;box-shadow:0 2px 5px rgba(0,0,0,0.25);">☰ 结束</button>
+            <button id="gameMenuBtn" onclick="toggleGameMenu(event)" style="width:calc(104px * var(--hs, 1));height:calc(46px * var(--hs, 1));padding:0;box-sizing:border-box;border-radius:999px;font-size:calc(17px * var(--hs, 1));font-weight:800;cursor:pointer;font-family:'Noto Sans SC',sans-serif;white-space:nowrap;background:linear-gradient(135deg,#7a4a22,#4a2a10);border:1.5px solid #3a1f0a;color:#ffe9a8;box-shadow:0 2px 5px rgba(0,0,0,0.25);">☰ 菜单</button>
             <div id="gameMenu" style="display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:50;min-width:170px;background:#fffdf5;border:1.5px solid #c9a84c;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.28);overflow:hidden;">
+              <button onclick="closeGameMenu();showShiftDialog()" style="display:block;width:100%;text-align:left;padding:14px 16px;background:none;border:none;border-bottom:1px solid #eadfc0;font-size:16px;font-weight:700;color:#1a5c9a;cursor:pointer;font-family:'Noto Sans SC',sans-serif;white-space:nowrap;">🔁 更正起始洞</button>
               <button onclick="closeGameMenu();earlyFinish()" style="display:block;width:100%;text-align:left;padding:14px 16px;background:none;border:none;border-bottom:1px solid #eadfc0;font-size:16px;font-weight:700;color:#e67e22;cursor:pointer;font-family:'Noto Sans SC',sans-serif;white-space:nowrap;">🏁 提前结束并结算</button>
               <button onclick="closeGameMenu();cancelGame()" style="display:block;width:100%;text-align:left;padding:14px 16px;background:none;border:none;font-size:16px;font-weight:700;color:#c0392b;cursor:pointer;font-family:'Noto Sans SC',sans-serif;white-space:nowrap;">✕ 取消游戏（不保存）</button>
             </div>
@@ -1313,6 +1314,19 @@
     <div></div>
     <button onclick="pinPress('0')" class="pin-btn">0</button>
     <button onclick="pinDelete()" class="pin-btn" style="font-size:22px;">⌫</button>
+  </div>
+</div>
+
+<div id="shiftOverlay" onclick="hideShiftDialog()" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:1000;align-items:center;justify-content:center;padding:20px;">
+  <div onclick="event.stopPropagation()" style="background:var(--paper,#fef9f0);border:2px solid #c9a84c;border-radius:14px;max-width:360px;width:100%;padding:20px;box-shadow:0 10px 40px rgba(0,0,0,0.5);box-sizing:border-box;">
+    <div style="font-family:'Ma Shan Zheng',cursive;font-size:24px;color:#8b0000;text-align:center;margin-bottom:6px;letter-spacing:2px;">🔁 更正起始洞</div>
+    <div id="shiftIntro" style="font-size:14px;color:#6b3a1f;text-align:center;line-height:1.6;margin-bottom:14px;"></div>
+    <div id="shiftGrid" class="hole-picker-grid" style="gap:8px;"></div>
+    <div id="shiftPreview" style="min-height:66px;margin-top:14px;padding:10px 12px;border-radius:8px;background:#fff8e7;border:1.5px dashed #c9a84c;font-size:14px;color:#6b3a1f;line-height:1.6;"></div>
+    <div style="display:flex;gap:10px;margin-top:16px;">
+      <button onclick="hideShiftDialog()" style="flex:1;padding:12px;background:#fff;border:1.5px solid #c9a84c;color:#6b3a1f;border-radius:8px;font-size:16px;font-weight:600;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">不改了</button>
+      <button id="shiftConfirmBtn" onclick="applyHoleShift()" disabled style="flex:1;padding:12px;background:linear-gradient(135deg,#27ae60,#1e8449);border:none;color:#fff;border-radius:8px;font-size:16px;font-weight:800;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">确定更正</button>
+    </div>
   </div>
 </div>
 
@@ -2048,7 +2062,7 @@ function populateStartHole() {
   sel.value = 0;
 }
 
-const APP_VERSION = 166; // 与 sw.js 里的 ddz-golf-vNN 保持一致
+const APP_VERSION = 167; // 与 sw.js 里的 ddz-golf-vNN 保持一致
 
 // 自动更新：打开或切回应用时检查线上版本，有新版本就自动刷新
 let _updateChecking = false;
@@ -3445,6 +3459,75 @@ document.addEventListener('click', (e) => {
   const wrap = document.getElementById('gameMenuWrap');
   if (wrap && !wrap.contains(e.target)) closeGameMenu();
 });
+
+// ── 更正起始洞：把所有洞号整体平移，输赢、分数、地主顺序都不变 ──────────────
+let _shiftTo = null;
+function holeList(holes) { return holes.map(h => h + 1).join('、'); }
+async function showShiftDialog() {
+  await refreshLive();                       // 先拿到最新进度
+  if (!screenShown('gameScreen') || state.step >= TOTAL_HOLES) return;
+  _shiftTo = null;
+  const first = state.playOrder[0];
+  const played = state.playOrder.slice(0, state.step);
+  document.getElementById('shiftIntro').innerHTML = played.length
+    ? `现在第一洞记的是<b>第 ${first + 1} 洞</b>。<br>它实际是第几洞？`
+    : `现在从<b>第 ${first + 1} 洞</b>开始。<br>实际从第几洞开始？`;
+  const grid = document.getElementById('shiftGrid');
+  grid.innerHTML = '';
+  for (let h = 0; h < TOTAL_HOLES; h++) {
+    const b = document.createElement('button');
+    b.className = 'hole-pick-btn';
+    b.style.cssText = 'padding:11px 0;font-size:16px;' + (h === first ? 'opacity:0.4;' : '');
+    b.textContent = h + 1;
+    b.disabled = h === first;
+    b.onclick = () => {
+      _shiftTo = h;
+      grid.querySelectorAll('.hole-pick-btn').forEach(x => x.classList.remove('current'));
+      b.classList.add('current');
+      const off = (h - first + TOTAL_HOLES) % TOTAL_HOLES;
+      const after = played.map(x => (x + off) % TOTAL_HOLES);
+      const next = (state.playOrder[state.step] + off) % TOTAL_HOLES;
+      document.getElementById('shiftPreview').innerHTML = (played.length
+        ? `已记的 <b>第 ${holeList(played)} 洞</b><br>→ 改为 <b style="color:#1e8449;">第 ${holeList(after)} 洞</b><br>`
+        : '') + `接下来打 <b style="color:#1e8449;">第 ${next + 1} 洞</b>。输赢和分数都不变。`;
+      const cb = document.getElementById('shiftConfirmBtn');
+      cb.disabled = false; cb.style.opacity = '1';
+    };
+    grid.appendChild(b);
+  }
+  document.getElementById('shiftPreview').textContent = '点上面的洞号，这里会显示更正后的样子。';
+  const cb = document.getElementById('shiftConfirmBtn');
+  cb.disabled = true; cb.style.opacity = '0.5';
+  document.getElementById('shiftOverlay').style.display = 'flex';
+}
+function hideShiftDialog() { document.getElementById('shiftOverlay').style.display = 'none'; }
+
+function applyHoleShift() {
+  const target = _shiftTo;
+  hideShiftDialog();
+  if (target === null || !state.playOrder.length || state.step >= TOTAL_HOLES) return;
+  const off = (target - state.playOrder[0] + TOTAL_HOLES) % TOTAL_HOLES;
+  if (!off) return;
+  const move = h => (h + off) % TOTAL_HOLES;
+  // 每一洞的结果换个洞号，内容原样；打洞顺序也跟着平移，所以先后次序不变
+  const results = [];
+  state.results.forEach((r, h) => { if (r) results[move(h)] = r; });
+  state.results = results;
+  state.playOrder = state.playOrder.map(move);
+  state.startHole = state.playOrder[0];
+  state.currentHole = state.playOrder[state.step];
+  state.editingHole = null;
+  state.selectedWinner = null;
+  buildScoreTable();
+  recomputeAll();
+  refreshAllRows();
+  renderHolePanel();
+  renderTotals();
+  _liveAction = { kind: 'shift' };
+  saveGameState();
+  centerHolePanel();
+  showToast(`已更正：现在从第 ${state.startHole + 1} 洞算起，接着打第 ${state.currentHole + 1} 洞`);
+}
 
 function cancelGame() {
   showCancelConfirm();
