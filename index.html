@@ -1024,7 +1024,7 @@
       <span class="fund-banner-label">🏦 当前公积金结余</span>
       <div class="fund-banner-value" id="fundBannerValue">฿0</div>
       <div style="display:flex;gap:6px;margin-top:6px;">
-        <button onclick="forceUpdate()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#1a3300;background:rgba(255,215,0,0.7);border:none;border-radius:6px;cursor:pointer;letter-spacing:1px;font-family:'Noto Sans SC',sans-serif;" id="versionBtn">🔄 v167</button>
+        <button onclick="forceUpdate()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#1a3300;background:rgba(255,215,0,0.7);border:none;border-radius:6px;cursor:pointer;letter-spacing:1px;font-family:'Noto Sans SC',sans-serif;" id="versionBtn">🔄 v168</button>
         <button onclick="showChangePinDialog()" style="padding:3px 10px;font-size:12px;font-weight:700;color:#fff;background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);border-radius:6px;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">🔒 密码</button>
       </div>
       <div id="syncStatus" onclick="syncNow()" style="margin-top:6px;font-size:12px;font-weight:700;color:#7dffa5;cursor:pointer;font-family:'Noto Sans SC',sans-serif;">☁️ 云端已同步</div>
@@ -1792,7 +1792,7 @@ function renderLiveStatus() {
 // ── 随时保持云端最新 ──────────────────────────────────────────────────
 // 本机还有没传上云端的东西吗：断网时记的账目记录，或还没写上去的比赛进度
 function pendingSyncCount() {
-  return (window.db ? localHist().length : 0) + (_livePending ? 1 : 0);
+  return (window.db ? localHist().length + Object.keys(pendingPatches()).length : 0) + (_livePending ? 1 : 0);
 }
 function renderSyncStatus() {
   renderLiveStatus();
@@ -1929,7 +1929,7 @@ function onSettingsSnapshot(docSnap) {
   }
   // 2) 余额：别的手机记了账，这里马上跟着变
   //    （本机有断网时记下、还没上传的记录时不覆盖，等补传对账后再说）
-  if (typeof data.fund === 'number' && !localHist().length) {
+  if (typeof data.fund === 'number' && !localHist().length && !Object.keys(pendingPatches()).length) {
     const shown = parseFloat(localStorage.getItem('ddz_fund'));
     if (shown !== data.fund) {
       localStorage.setItem('ddz_fund', data.fund.toString());
@@ -2062,7 +2062,7 @@ function populateStartHole() {
   sel.value = 0;
 }
 
-const APP_VERSION = 167; // 与 sw.js 里的 ddz-golf-vNN 保持一致
+const APP_VERSION = 168; // 与 sw.js 里的 ddz-golf-vNN 保持一致
 
 // 自动更新：打开或切回应用时检查线上版本，有新版本就自动刷新
 let _updateChecking = false;
@@ -2227,9 +2227,38 @@ async function syncPendingRecords(cloud) {
 }
 
 // 只在确实读到完整账本时返回，读不到就抛错（对账绝不能基于不完整的数据）
+// 断网时对"已经在云端的记录"做的修改（例如结算后加费用），先存在本机，联网后补写
+const PENDING_PATCH_KEY = 'ddz_pending_patch';
+function pendingPatches() { try { return JSON.parse(localStorage.getItem(PENDING_PATCH_KEY) || '{}'); } catch(e) { return {}; } }
+function setPendingPatches(p) { localStorage.setItem(PENDING_PATCH_KEY, JSON.stringify(p)); }
+function queuePatch(ts, patch) {
+  const p = pendingPatches();
+  p[ts] = Object.assign(p[ts] || {}, patch);
+  setPendingPatches(p);
+  renderSyncStatus();
+}
+async function syncPendingPatches(cloud) {
+  const p = pendingPatches();
+  const keys = Object.keys(p);
+  if (!keys.length) return cloud;
+  const { doc, updateDoc } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js');
+  for (const ts of keys) {
+    const rec = cloud.find(c => String(c.timestamp) === ts);
+    if (rec && rec._id) {
+      await withTimeout(updateDoc(doc(db, 'history', rec._id), p[ts]));
+      Object.assign(rec, p[ts]);
+    }
+    // 写上去了，或这条记录已被删除：都从待办里去掉
+    const left = pendingPatches();
+    delete left[ts];
+    setPendingPatches(left);
+  }
+  return cloud;
+}
+
 async function getHistoryStrict() {
   if (!window.db) return noteTimestamps(localHist());
-  const cloud = await syncPendingRecords(await cloudHistory(true));
+  const cloud = await syncPendingPatches(await syncPendingRecords(await cloudHistory(true)));
   return noteTimestamps(cloud);
 }
 
@@ -3588,6 +3617,8 @@ async function getHistory() {
   if (window.db) {
     try { list = await cloudHistory(false); } catch(e) { list = []; }
     for (const r of localHist()) if (!list.some(c => c.timestamp === r.timestamp)) list.push(r);
+    const pp = pendingPatches();
+    for (const r of list) if (pp[r.timestamp]) Object.assign(r, pp[r.timestamp]);
   } else {
     list = localHist();
   }
@@ -3653,6 +3684,7 @@ async function _saveHistory() {
   const docId = await addHistoryRecord(record);
   state.savedDocId = docId;
   state.savedTimestamp = record.timestamp;
+  state.savedNet = r2(contribution - cost);
   localStorage.setItem('ddz_saved_ref', JSON.stringify({ id: docId, ts: record.timestamp }));
   await saveFund(newFund);
   await syncGamePrevFund(await reconcileLedger());
@@ -3691,13 +3723,24 @@ async function _updateSavedCost() {
       await _saveHistory();
       return;
     }
-    try { await patchHistoryRecord(rec, { ...patch, newFund: r2((rec.prevFund || 0) + net) }); } catch(e) {}
+    try { await patchHistoryRecord(rec, { ...patch, newFund: r2((rec.prevFund || 0) + net) }); }
+    catch(e) { queuePatch(state.savedTimestamp, patch); }   // 写到一半断网：留着联网后补写
+    state.savedNet = net;
     await syncGamePrevFund(await reconcileLedger());
   } else {
-    // 离线：先按本机数据更新，联网后下一次操作会自动整体对账
-    const newFund = r2(state.prevFund + net);
-    try { await patchHistoryRecord({ _id: state.savedDocId, timestamp: state.savedTimestamp }, { ...patch, newFund }); } catch(e) {}
-    await saveFund(newFund);
+    // 离线：改动先记在本机，联网后自动补写并整体对账
+    const local = localHist();
+    const i = local.findIndex(r => r.timestamp === state.savedTimestamp);
+    if (i >= 0) {            // 这条记录本身还没上传：直接改本机这一条
+      Object.assign(local[i], patch, { newFund: r2((local[i].prevFund || 0) + net) });
+      setLocalHist(local);
+    } else {                 // 记录已在云端：把修改排队
+      queuePatch(state.savedTimestamp, patch);
+    }
+    // 本机余额只加上这一条金额的变化，不覆盖期间的其他存取
+    const delta = typeof state.savedNet === 'number' ? r2(net - state.savedNet) : 0;
+    state.savedNet = net;
+    if (delta) await saveFund(r2((await loadFund()) + delta));
   }
   updateFundBanner();
 }
