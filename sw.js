@@ -1,4 +1,4 @@
-const CACHE = 'ddz-golf-v169';
+const CACHE = 'ddz-golf-v170';
 const ASSETS = [
   './index.html',
   './manifest.json',
