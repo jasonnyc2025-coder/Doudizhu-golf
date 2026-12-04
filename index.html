@@ -1379,31 +1379,32 @@ function hideAllScreens() {
   renderLiveBanner();
 }
 
-// ── PIN ────────────────────────────────────────────────────────────────
+// ── PIN（Firebase 登录）────────────────────────────────────────────────
+// 6 位密码就是三个人共用的 Firebase 账号（PLAYERS_EMAIL，见页面底部）的密码。
+// 一台手机第一次输入时向 Firebase 登录（要联网），之后这台手机一直保持登录；
+// 以后每次打开要输入的密码只在本机核对（存的是哈希），所以球场没信号也能进。
+// Firestore 规则只允许这个账号读写，别人拿到网页代码也碰不到数据。
+const PIN_LEN = 6;
+const PIN_HASH_KEY = 'ddz_pin_hash';
 let _pinInput = '';
-let _pinMode = 'enter'; // enter | set | confirm | change_old | change_new | change_confirm
+let _pinMode = 'enter'; // enter | change_old | change_new | change_confirm
 let _pinTemp = '';
-let _storedPin = null;
+let _pinBusy = false;
+let _pinResolve = null;
+try { localStorage.removeItem('ddz_pin'); } catch (e) {}   // 旧版本存的明文密码
 
-async function loadStoredPin() {
-  try {
-    if (window.db) {
-      const { doc, getDoc } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js');
-      const snap = await getDoc(doc(db, 'config', 'settings'));
-      if (snap.exists() && snap.data().pin) return snap.data().pin;
-    }
-  } catch(e) {}
-  return localStorage.getItem('ddz_pin') || null;
+async function _pinHash(p) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ddz-pin:' + p));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 }
-
-async function saveStoredPin(pin) {
-  localStorage.setItem('ddz_pin', pin);
-  try {
-    if (window.db) {
-      const { doc, setDoc } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js');
-      await setDoc(doc(db, 'config', 'settings'), { pin }, { merge: true });
-    }
-  } catch(e) {}
+function _authMsg(e) {
+  const c = (e && e.code) || '';
+  if (c === 'auth/invalid-credential' || c === 'auth/wrong-password' || c === 'auth/invalid-login-credentials') return '密码错误，请重试';
+  if (c === 'auth/too-many-requests') return '试错太多次，请过几分钟再试';
+  if (c === 'auth/network-request-failed') return '网络不通，请联网后再试';
+  if (c === 'auth/user-not-found' || c === 'auth/invalid-email') return '云端账号还没建好，请联系管理员';
+  if (c === 'auth/requires-recent-login') return '请重新打开 App 再修改密码';
+  return '登录失败' + (c ? '（' + c + '）' : '');
 }
 
 function _showPinScreen(title) {
@@ -1416,7 +1417,7 @@ function _showPinScreen(title) {
 function _hidePinScreen() { document.getElementById('pinOverlay').style.display = 'none'; }
 
 function _updatePinDots() {
-  document.getElementById('pinDots').innerHTML = Array.from({length:4}, (_,i) =>
+  document.getElementById('pinDots').innerHTML = Array.from({length:PIN_LEN}, (_,i) =>
     `<div style="width:16px;height:16px;border-radius:50%;border:2px solid #ffd700;background:${i < _pinInput.length ? '#ffd700' : 'transparent'};transition:background 0.1s;box-shadow:${i < _pinInput.length ? '0 0 8px rgba(255,215,0,0.6)' : 'none'};"></div>`
   ).join('');
 }
@@ -1430,81 +1431,84 @@ function _pinShake() {
 }
 
 function pinPress(d) {
-  if (_pinInput.length >= 4) return;
+  if (_pinBusy || _pinInput.length >= PIN_LEN) return;
   _pinInput += d;
   _updatePinDots();
-  if (_pinInput.length === 4) setTimeout(pinSubmit, 150);
+  if (_pinInput.length === PIN_LEN) setTimeout(pinSubmit, 150);
 }
 
 function pinDelete() {
   if (_pinInput.length > 0) { _pinInput = _pinInput.slice(0,-1); _updatePinDots(); }
 }
 
+function _unlock(msg) {
+  sessionStorage.setItem('ddz_unlocked','1');
+  _hidePinScreen();
+  if (msg) showToast(msg);
+  if (_pinResolve) { const r = _pinResolve; _pinResolve = null; r(); }
+}
+
 async function pinSubmit() {
+  if (_pinBusy) return;
   const inp = _pinInput;
+  const fa = window.fbAuth;            // 页面底部的 Firebase 登录接口；Firebase 没加载成功时为空
+  const say = (m) => { document.getElementById('pinError').textContent = m; };
+  const fail = (m) => { say(m); _pinShake(); _pinInput = ''; _updatePinDots(); };
+  const busy = async (fn) => { _pinBusy = true; say('请稍候…'); try { await fn(); } finally { _pinBusy = false; } };
+
   if (_pinMode === 'enter') {
-    if (inp === _storedPin) {
-      sessionStorage.setItem('ddz_unlocked','1');
-      _hidePinScreen();
-      showToast('欢迎回来 ✅');
-    } else {
-      document.getElementById('pinError').textContent = '密码错误，请重试';
-      _pinShake(); _pinInput = ''; _updatePinDots();
+    const h = localStorage.getItem(PIN_HASH_KEY);
+    const signedIn = !!(fa && fa.user());
+    // 这台手机已经登录过（或者暂时连不上 Firebase）：在本机核对，离线也能用
+    if (h && (signedIn || !fa)) {
+      if (h === await _pinHash(inp)) return _unlock('欢迎回来 ✅');
+      return fail('密码错误，请重试');
     }
-  } else if (_pinMode === 'set') {
-    _pinTemp = inp; _pinMode = 'confirm'; _pinInput = ''; _updatePinDots();
-    document.getElementById('pinTitle').textContent = '再次确认密码';
-    document.getElementById('pinError').textContent = '';
-  } else if (_pinMode === 'confirm') {
-    if (inp === _pinTemp) {
-      await saveStoredPin(inp); _storedPin = inp;
-      sessionStorage.setItem('ddz_unlocked','1');
-      _hidePinScreen(); showToast('密码设置成功 ✅');
-    } else {
-      document.getElementById('pinError').textContent = '两次输入不一致，请重试';
-      _pinShake(); _pinTemp = ''; _pinMode = 'set'; _pinInput = ''; _updatePinDots();
-      document.getElementById('pinTitle').textContent = '请设置4位密码';
-    }
+    if (!fa) return fail('连不上云端。这台手机第一次登录需要联网');
+    if (!navigator.onLine) return fail('这台手机第一次登录需要联网');
+    await busy(async () => {
+      try { await fa.signIn(inp); localStorage.setItem(PIN_HASH_KEY, await _pinHash(inp)); _unlock('欢迎回来 ✅'); }
+      catch (e) { fail(_authMsg(e)); }
+    });
   } else if (_pinMode === 'change_old') {
-    if (inp === _storedPin) {
-      _pinMode = 'change_new'; _pinInput = ''; _updatePinDots();
-      document.getElementById('pinTitle').textContent = '请输入新密码';
-      document.getElementById('pinError').textContent = '';
-    } else {
-      document.getElementById('pinError').textContent = '密码错误';
-      _pinShake(); _pinInput = ''; _updatePinDots();
-    }
+    await busy(async () => {
+      try { await fa.reauth(inp); _pinMode = 'change_new'; _pinInput = ''; _updatePinDots(); say('');
+        document.getElementById('pinTitle').textContent = `请输入新的${PIN_LEN}位密码`; }
+      catch (e) { fail(_authMsg(e)); }
+    });
   } else if (_pinMode === 'change_new') {
-    _pinTemp = inp; _pinMode = 'change_confirm'; _pinInput = ''; _updatePinDots();
+    _pinTemp = inp; _pinMode = 'change_confirm'; _pinInput = ''; _updatePinDots(); say('');
     document.getElementById('pinTitle').textContent = '再次确认新密码';
-    document.getElementById('pinError').textContent = '';
   } else if (_pinMode === 'change_confirm') {
-    if (inp === _pinTemp) {
-      await saveStoredPin(inp); _storedPin = inp;
-      _hidePinScreen(); showToast('密码已修改 ✅');
-    } else {
-      document.getElementById('pinError').textContent = '两次输入不一致，请重试';
-      _pinShake(); _pinTemp = ''; _pinMode = 'change_new'; _pinInput = ''; _updatePinDots();
-      document.getElementById('pinTitle').textContent = '请输入新密码';
+    if (inp !== _pinTemp) {
+      _pinTemp = ''; _pinMode = 'change_new';
+      document.getElementById('pinTitle').textContent = `请输入新的${PIN_LEN}位密码`;
+      return fail('两次输入不一致，请重试');
     }
+    await busy(async () => {
+      try { await fa.updatePassword(inp); localStorage.setItem(PIN_HASH_KEY, await _pinHash(inp));
+        _hidePinScreen(); showToast('密码已修改 ✅ 另外两台手机下次要输入新密码'); }
+      catch (e) { fail(_authMsg(e)); }
+    });
   }
 }
 
 function showChangePinDialog() {
+  const fa = window.fbAuth;
+  if (!fa || !fa.user()) { showToast('还没登录云端，不能修改密码'); return; }
+  if (!navigator.onLine) { showToast('修改密码需要联网'); return; }
   _pinMode = 'change_old';
   _showPinScreen('请输入当前密码');
 }
 
 async function initPin() {
-  if (sessionStorage.getItem('ddz_unlocked') === '1') return; // already unlocked
-  _storedPin = await loadStoredPin();
-  if (!_storedPin) {
-    _pinMode = 'set';
-    _showPinScreen('首次使用，请设置4位密码');
-  } else {
-    _pinMode = 'enter';
-    _showPinScreen('请输入密码');
-  }
+  const fa = await window.fbAuthReady;   // Firebase 报告登录状态后才继续；没加载成功则为空
+  const signedIn = !!(fa && fa.user());
+  if (signedIn && sessionStorage.getItem('ddz_unlocked') === '1') return; // 本次打开已经解锁过
+  _pinMode = 'enter';
+  _showPinScreen(signedIn || !fa ? `请输入${PIN_LEN}位密码` : `请输入${PIN_LEN}位密码（第一次需联网）`);
+  // 还没登录云端时，等登录完成再进主界面，这样一进去就能连上云端
+  if (!signedIn) await new Promise(res => { _pinResolve = res; });
 }
 
 async function initApp() {
@@ -4198,7 +4202,8 @@ function showToast(msg) {
 
 <script type="module">
   import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-  import { getFirestore } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+  import { getFirestore, doc, updateDoc, deleteField } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+  import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 
   const firebaseConfig = {
     apiKey: "AIzaSyAOMTKLrioXIJgASrBHDpIVveyan8KTAq4",
@@ -4209,8 +4214,32 @@ function showToast(msg) {
     appId: "1:847904060217:web:aaa5ad18f91d61ec15eee8"
   };
 
+  // 三个人共用的登录账号（不是秘密；密码才是）。在 Firebase 控制台 → Authentication 里建。
+  const PLAYERS_EMAIL = 'players@doudizhu-golf.app';
+
   const app = initializeApp(firebaseConfig);
-  window.db = getFirestore(app);
+  const auth = getAuth(app);
+  const firestore = getFirestore(app);
+  let ready;
+  window.fbAuthReady = new Promise(res => { ready = res; });
+  const api = {
+    user: () => auth.currentUser,
+    signIn: (pin) => signInWithEmailAndPassword(auth, PLAYERS_EMAIL, pin),
+    reauth: (pin) => reauthenticateWithCredential(auth.currentUser, EmailAuthProvider.credential(PLAYERS_EMAIL, pin)),
+    updatePassword: (pin) => updatePassword(auth.currentUser, pin),
+  };
+  // 只有登录后才把数据库交给 App；没登录时 App 只用本机数据
+  onAuthStateChanged(auth, (user) => {
+    if (user) {
+      window.db = firestore;
+      // 旧版本把 4 位密码明文存在 config/settings 里，登录后删掉
+      updateDoc(doc(firestore, 'config', 'settings'), { pin: deleteField() }).catch(() => {});
+    } else {
+      window.db = undefined;
+    }
+    window.fbAuth = api;
+    ready(api);
+  });
 </script>
 
 <script>
